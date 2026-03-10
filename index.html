@@ -1,0 +1,377 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { Bomb, Flag, Smile, Frown, Trophy } from 'lucide-react';
+
+// 난이도 설정
+const DIFFICULTIES = {
+  beginner: { rows: 9, cols: 9, mines: 10, name: '초급' },
+  intermediate: { rows: 16, cols: 16, mines: 40, name: '중급' },
+  expert: { rows: 16, cols: 30, mines: 99, name: '고급' }
+};
+
+// 숫자 색상 매핑
+const NUMBER_COLORS = {
+  1: 'text-blue-500',
+  2: 'text-green-500',
+  3: 'text-red-500',
+  4: 'text-purple-500',
+  5: 'text-yellow-600',
+  6: 'text-teal-500',
+  7: 'text-black',
+  8: 'text-gray-600'
+};
+
+export default function App() {
+  const [difficulty, setDifficulty] = useState(DIFFICULTIES.beginner);
+  const [board, setBoard] = useState([]);
+  const [gameStatus, setGameStatus] = useState('idle'); // idle, playing, won, lost
+  const [minesLeft, setMinesLeft] = useState(0);
+  const [time, setTime] = useState(0);
+
+  // 빈 보드 생성
+  const createEmptyBoard = useCallback((rows, cols) => {
+    return Array.from({ length: rows }, (_, r) =>
+      Array.from({ length: cols }, (_, c) => ({
+        r,
+        c,
+        isMine: false,
+        isRevealed: false,
+        isFlagged: false,
+        neighborMines: 0,
+        exploded: false,
+      }))
+    );
+  }, []);
+
+  // 게임 초기화
+  const initGame = useCallback(() => {
+    setBoard(createEmptyBoard(difficulty.rows, difficulty.cols));
+    setGameStatus('idle');
+    setMinesLeft(difficulty.mines);
+    setTime(0);
+  }, [difficulty, createEmptyBoard]);
+
+  useEffect(() => {
+    initGame();
+  }, [initGame]);
+
+  // 타이머
+  useEffect(() => {
+    let timer;
+    if (gameStatus === 'playing') {
+      timer = setInterval(() => setTime((prev) => prev + 1), 1000);
+    }
+    return () => clearInterval(timer);
+  }, [gameStatus]);
+
+  // 주변 타일 좌표 구하기
+  const getNeighbors = (r, c, rows, cols) => {
+    const neighbors = [];
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        if (i === 0 && j === 0) continue;
+        const nr = r + i;
+        const nc = c + j;
+        if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+          neighbors.push([nr, nc]);
+        }
+      }
+    }
+    return neighbors;
+  };
+
+  // 첫 클릭 시 지뢰 배치 (첫 클릭은 무조건 안전하게)
+  const placeMinesAndCalculate = (currentBoard, firstR, firstC) => {
+    let minesPlaced = 0;
+    const rows = difficulty.rows;
+    const cols = difficulty.cols;
+
+    while (minesPlaced < difficulty.mines) {
+      const r = Math.floor(Math.random() * rows);
+      const c = Math.floor(Math.random() * cols);
+
+      // 첫 클릭 위치와 그 주변 8칸에는 지뢰를 놓지 않음 (완벽한 안전 시작)
+      const isSafeZone = Math.abs(r - firstR) <= 1 && Math.abs(c - firstC) <= 1;
+
+      if (!currentBoard[r][c].isMine && !isSafeZone) {
+        currentBoard[r][c].isMine = true;
+        minesPlaced++;
+      }
+    }
+
+    // 주변 지뢰 개수 계산
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (!currentBoard[r][c].isMine) {
+          let count = 0;
+          const neighbors = getNeighbors(r, c, rows, cols);
+          neighbors.forEach(([nr, nc]) => {
+            if (currentBoard[nr][nc].isMine) count++;
+          });
+          currentBoard[r][c].neighborMines = count;
+        }
+      }
+    }
+    return currentBoard;
+  };
+
+  // 0인 영역 홍수 채우기(Flood Fill)
+  const floodFill = (currentBoard, startR, startC) => {
+    const rows = difficulty.rows;
+    const cols = difficulty.cols;
+    const queue = [[startR, startC]];
+    currentBoard[startR][startC].isRevealed = true;
+
+    while (queue.length > 0) {
+      const [r, c] = queue.shift();
+      const neighbors = getNeighbors(r, c, rows, cols);
+
+      neighbors.forEach(([nr, nc]) => {
+        const neighbor = currentBoard[nr][nc];
+        if (!neighbor.isRevealed && !neighbor.isFlagged) {
+          neighbor.isRevealed = true;
+          if (neighbor.neighborMines === 0) {
+            queue.push([nr, nc]);
+          }
+        }
+      });
+    }
+  };
+
+  // 승리 조건 체크
+  const checkWin = (currentBoard) => {
+    let revealedCount = 0;
+    const totalSafeCells = difficulty.rows * difficulty.cols - difficulty.mines;
+
+    for (let r = 0; r < difficulty.rows; r++) {
+      for (let c = 0; c < difficulty.cols; c++) {
+        if (currentBoard[r][c].isRevealed && !currentBoard[r][c].isMine) {
+          revealedCount++;
+        }
+      }
+    }
+
+    if (revealedCount === totalSafeCells) {
+      setGameStatus('won');
+      // 남은 지뢰에 모두 깃발 꽂기
+      const newBoard = [...currentBoard];
+      for (let r = 0; r < difficulty.rows; r++) {
+        for (let c = 0; c < difficulty.cols; c++) {
+          if (newBoard[r][c].isMine) {
+            newBoard[r][c].isFlagged = true;
+          }
+        }
+      }
+      setMinesLeft(0);
+      return true;
+    }
+    return false;
+  };
+
+  // 모든 지뢰 공개 (게임 오버 시)
+  const revealAllMines = (currentBoard) => {
+    for (let r = 0; r < difficulty.rows; r++) {
+      for (let c = 0; c < difficulty.cols; c++) {
+        if (currentBoard[r][c].isMine) {
+          currentBoard[r][c].isRevealed = true;
+        }
+      }
+    }
+  };
+
+  // 좌클릭 핸들러
+  const handleLeftClick = (r, c) => {
+    if (gameStatus === 'won' || gameStatus === 'lost') return;
+    if (board[r][c].isRevealed || board[r][c].isFlagged) return;
+
+    let newBoard = board.map(row => row.map(cell => ({ ...cell })));
+
+    if (gameStatus === 'idle') {
+      newBoard = placeMinesAndCalculate(newBoard, r, c);
+      setGameStatus('playing');
+    }
+
+    if (newBoard[r][c].isMine) {
+      revealAllMines(newBoard);
+      newBoard[r][c].exploded = true;
+      setBoard(newBoard);
+      setGameStatus('lost');
+      return;
+    }
+
+    if (newBoard[r][c].neighborMines === 0) {
+      floodFill(newBoard, r, c);
+    } else {
+      newBoard[r][c].isRevealed = true;
+    }
+
+    setBoard(newBoard);
+    checkWin(newBoard);
+  };
+
+  // 우클릭 핸들러 (깃발)
+  const handleRightClick = (e, r, c) => {
+    e.preventDefault();
+    if (gameStatus === 'won' || gameStatus === 'lost' || board[r][c].isRevealed) return;
+
+    const newBoard = board.map(row => row.map(cell => ({ ...cell })));
+    const cell = newBoard[r][c];
+
+    if (!cell.isFlagged && minesLeft > 0) {
+      cell.isFlagged = true;
+      setMinesLeft(prev => prev - 1);
+    } else if (cell.isFlagged) {
+      cell.isFlagged = false;
+      setMinesLeft(prev => prev + 1);
+    }
+
+    setBoard(newBoard);
+  };
+
+  // 더블클릭 핸들러 (빠른 주변 열기 - Chord)
+  const handleDoubleClick = (e, r, c) => {
+    e.preventDefault();
+    if (gameStatus !== 'playing' || !board[r][c].isRevealed) return;
+    
+    const cell = board[r][c];
+    if (cell.neighborMines === 0) return;
+
+    const neighbors = getNeighbors(r, c, difficulty.rows, difficulty.cols);
+    let flaggedCount = 0;
+    
+    neighbors.forEach(([nr, nc]) => {
+      if (board[nr][nc].isFlagged) flaggedCount++;
+    });
+
+    // 깃발 개수와 주변 지뢰 숫자가 같으면 나머지 타일 오픈
+    if (flaggedCount === cell.neighborMines) {
+      let newBoard = board.map(row => row.map(cell => ({ ...cell })));
+      let hitMine = false;
+
+      neighbors.forEach(([nr, nc]) => {
+        const neighbor = newBoard[nr][nc];
+        if (!neighbor.isRevealed && !neighbor.isFlagged) {
+          if (neighbor.isMine) {
+            hitMine = true;
+            neighbor.exploded = true;
+          } else {
+            if (neighbor.neighborMines === 0) {
+              floodFill(newBoard, nr, nc);
+            } else {
+              neighbor.isRevealed = true;
+            }
+          }
+        }
+      });
+
+      if (hitMine) {
+        revealAllMines(newBoard);
+        setGameStatus('lost');
+      } else {
+        checkWin(newBoard);
+      }
+      setBoard(newBoard);
+    }
+  };
+
+  // UI 포맷팅
+  const formatNumber = (num) => {
+    return num.toString().padStart(3, '0');
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-100 flex flex-col items-center py-8 font-sans selection:bg-transparent">
+      {/* 타이틀 및 컨트롤 */}
+      <div className="mb-6 text-center">
+        <h1 className="text-3xl font-bold text-slate-800 mb-4 flex items-center justify-center gap-2">
+          <Bomb className="text-slate-700" size={32} />
+          지뢰찾기
+        </h1>
+        <div className="flex gap-2 justify-center">
+          {Object.entries(DIFFICULTIES).map(([key, diff]) => (
+            <button
+              key={key}
+              onClick={() => setDifficulty(diff)}
+              className={`px-4 py-2 rounded shadow-sm transition-colors text-sm font-semibold
+                ${difficulty.name === diff.name 
+                  ? 'bg-blue-600 text-white' 
+                  : 'bg-white text-slate-700 hover:bg-slate-50'}`}
+            >
+              {diff.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 게임 보드 컨테이너 */}
+      <div className="bg-slate-300 p-4 rounded-lg shadow-xl border-4 border-t-slate-200 border-l-slate-200 border-b-slate-400 border-r-slate-400 max-w-full overflow-auto">
+        
+        {/* 상태 표시줄 (헤더) */}
+        <div className="flex justify-between items-center bg-slate-800 p-3 rounded mb-4 border-4 border-t-slate-600 border-l-slate-600 border-b-slate-900 border-r-slate-900">
+          <div className="text-red-500 font-mono text-3xl font-bold tracking-wider w-20 text-center bg-black px-1 rounded shadow-inner">
+            {formatNumber(minesLeft)}
+          </div>
+          
+          <button 
+            onClick={initGame}
+            className="bg-slate-300 p-2 rounded shadow border-4 border-t-white border-l-white border-b-slate-500 border-r-slate-500 active:border-t-slate-500 active:border-l-slate-500 active:border-b-white active:border-r-white transition-all transform active:scale-95"
+          >
+            {gameStatus === 'idle' || gameStatus === 'playing' ? <Smile size={28} className="text-yellow-600" /> : null}
+            {gameStatus === 'lost' ? <Frown size={28} className="text-red-600" /> : null}
+            {gameStatus === 'won' ? <Trophy size={28} className="text-yellow-500" /> : null}
+          </button>
+
+          <div className="text-red-500 font-mono text-3xl font-bold tracking-wider w-20 text-center bg-black px-1 rounded shadow-inner">
+            {formatNumber(time > 999 ? 999 : time)}
+          </div>
+        </div>
+
+        {/* 그리드 영역 */}
+        <div 
+          className="bg-slate-400 border-4 border-t-slate-500 border-l-slate-500 border-b-slate-200 border-r-slate-200"
+          style={{ 
+            display: 'grid', 
+            gridTemplateColumns: `repeat(${difficulty.cols}, minmax(32px, 32px))`,
+            gap: '1px'
+          }}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          {board.map((row, r) => 
+            row.map((cell, c) => (
+              <div
+                key={`${r}-${c}`}
+                onClick={() => handleLeftClick(r, c)}
+                onContextMenu={(e) => handleRightClick(e, r, c)}
+                onDoubleClick={(e) => handleDoubleClick(e, r, c)}
+                className={`w-8 h-8 flex items-center justify-center font-bold text-lg select-none transition-colors duration-100
+                  ${!cell.isRevealed ? 'bg-slate-300 border-4 border-t-slate-100 border-l-slate-100 border-b-slate-500 border-r-slate-500 hover:bg-slate-200 cursor-pointer' : ''}
+                  ${cell.isRevealed ? 'bg-slate-200 border border-slate-300/50' : ''}
+                  ${cell.exploded ? '!bg-red-500' : ''}
+                `}
+              >
+                {!cell.isRevealed && cell.isFlagged && (
+                  <Flag size={18} className="text-red-500 drop-shadow-sm" fill="currentColor" />
+                )}
+                
+                {cell.isRevealed && cell.isMine && (
+                  <Bomb size={20} className={cell.exploded ? "text-white" : "text-slate-800"} />
+                )}
+                
+                {cell.isRevealed && !cell.isMine && cell.neighborMines > 0 && (
+                  <span className={`${NUMBER_COLORS[cell.neighborMines]} drop-shadow-sm`}>
+                    {cell.neighborMines}
+                  </span>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+      
+      <p className="mt-8 text-sm text-slate-500 text-center max-w-md">
+        💡 <strong>팁:</strong> <br/>
+        좌클릭으로 열기, 우클릭으로 깃발 꽂기.<br/>
+        이미 열린 숫자를 <strong>더블클릭</strong>하면 주변의 깃발 개수와 비교하여 나머지 칸을 빠르게 엽니다.
+      </p>
+    </div>
+  );
+}
