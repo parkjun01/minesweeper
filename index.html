@@ -1,377 +1,356 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Bomb, Flag, Smile, Frown, Trophy } from 'lucide-react';
+```latex
+\documentclass[11pt, a4paper]{article}
+\usepackage[a4paper, top=2.5cm, bottom=2.5cm, left=1.5cm, right=1.5cm]{geometry}
+\usepackage{fontspec}
 
-// 난이도 설정
-const DIFFICULTIES = {
-  beginner: { rows: 9, cols: 9, mines: 10, name: '초급' },
-  intermediate: { rows: 16, cols: 16, mines: 40, name: '중급' },
-  expert: { rows: 16, cols: 30, mines: 99, name: '고급' }
-};
+% --- UNIVERSAL PREAMBLE BLOCK ---
+\usepackage[korean, bidi=basic, provide=*]{babel}
 
-// 숫자 색상 매핑
-const NUMBER_COLORS = {
-  1: 'text-blue-500',
-  2: 'text-green-500',
-  3: 'text-red-500',
-  4: 'text-purple-500',
-  5: 'text-yellow-600',
-  6: 'text-teal-500',
-  7: 'text-black',
-  8: 'text-gray-600'
-};
+\babelprovide[import, onchar=ids fonts]{korean}
+\babelprovide[import, onchar=ids fonts]{english}
 
-export default function App() {
-  const [difficulty, setDifficulty] = useState(DIFFICULTIES.beginner);
-  const [board, setBoard] = useState([]);
-  const [gameStatus, setGameStatus] = useState('idle'); // idle, playing, won, lost
-  const [minesLeft, setMinesLeft] = useState(0);
-  const [time, setTime] = useState(0);
+% Set default/Latin font to Sans Serif in the main (rm) slot
+\babelfont{rm}{Noto Sans}
+% Assign a specific font for Korean text
+\babelfont[korean]{rm}{Noto Sans CJK KR}
 
-  // 빈 보드 생성
-  const createEmptyBoard = useCallback((rows, cols) => {
-    return Array.from({ length: rows }, (_, r) =>
-      Array.from({ length: cols }, (_, c) => ({
-        r,
-        c,
-        isMine: false,
-        isRevealed: false,
-        isFlagged: false,
-        neighborMines: 0,
-        exploded: false,
-      }))
-    );
-  }, []);
+% Add because main language is not Korean/English standard lists
+\usepackage{enumitem}
+\setlist[itemize]{label=-}
 
-  // 게임 초기화
-  const initGame = useCallback(() => {
-    setBoard(createEmptyBoard(difficulty.rows, difficulty.cols));
-    setGameStatus('idle');
-    setMinesLeft(difficulty.mines);
-    setTime(0);
-  }, [difficulty, createEmptyBoard]);
+% --- SMART PACKAGES ---
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{mdframed}
+\usepackage{hyperref}
 
-  useEffect(() => {
-    initGame();
-  }, [initGame]);
-
-  // 타이머
-  useEffect(() => {
-    let timer;
-    if (gameStatus === 'playing') {
-      timer = setInterval(() => setTime((prev) => prev + 1), 1000);
-    }
-    return () => clearInterval(timer);
-  }, [gameStatus]);
-
-  // 주변 타일 좌표 구하기
-  const getNeighbors = (r, c, rows, cols) => {
-    const neighbors = [];
-    for (let i = -1; i <= 1; i++) {
-      for (let j = -1; j <= 1; j++) {
-        if (i === 0 && j === 0) continue;
-        const nr = r + i;
-        const nc = c + j;
-        if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
-          neighbors.push([nr, nc]);
-        }
-      }
-    }
-    return neighbors;
-  };
-
-  // 첫 클릭 시 지뢰 배치 (첫 클릭은 무조건 안전하게)
-  const placeMinesAndCalculate = (currentBoard, firstR, firstC) => {
-    let minesPlaced = 0;
-    const rows = difficulty.rows;
-    const cols = difficulty.cols;
-
-    while (minesPlaced < difficulty.mines) {
-      const r = Math.floor(Math.random() * rows);
-      const c = Math.floor(Math.random() * cols);
-
-      // 첫 클릭 위치와 그 주변 8칸에는 지뢰를 놓지 않음 (완벽한 안전 시작)
-      const isSafeZone = Math.abs(r - firstR) <= 1 && Math.abs(c - firstC) <= 1;
-
-      if (!currentBoard[r][c].isMine && !isSafeZone) {
-        currentBoard[r][c].isMine = true;
-        minesPlaced++;
-      }
-    }
-
-    // 주변 지뢰 개수 계산
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (!currentBoard[r][c].isMine) {
-          let count = 0;
-          const neighbors = getNeighbors(r, c, rows, cols);
-          neighbors.forEach(([nr, nc]) => {
-            if (currentBoard[nr][nc].isMine) count++;
-          });
-          currentBoard[r][c].neighborMines = count;
-        }
-      }
-    }
-    return currentBoard;
-  };
-
-  // 0인 영역 홍수 채우기(Flood Fill)
-  const floodFill = (currentBoard, startR, startC) => {
-    const rows = difficulty.rows;
-    const cols = difficulty.cols;
-    const queue = [[startR, startC]];
-    currentBoard[startR][startC].isRevealed = true;
-
-    while (queue.length > 0) {
-      const [r, c] = queue.shift();
-      const neighbors = getNeighbors(r, c, rows, cols);
-
-      neighbors.forEach(([nr, nc]) => {
-        const neighbor = currentBoard[nr][nc];
-        if (!neighbor.isRevealed && !neighbor.isFlagged) {
-          neighbor.isRevealed = true;
-          if (neighbor.neighborMines === 0) {
-            queue.push([nr, nc]);
-          }
-        }
-      });
-    }
-  };
-
-  // 승리 조건 체크
-  const checkWin = (currentBoard) => {
-    let revealedCount = 0;
-    const totalSafeCells = difficulty.rows * difficulty.cols - difficulty.mines;
-
-    for (let r = 0; r < difficulty.rows; r++) {
-      for (let c = 0; c < difficulty.cols; c++) {
-        if (currentBoard[r][c].isRevealed && !currentBoard[r][c].isMine) {
-          revealedCount++;
-        }
-      }
-    }
-
-    if (revealedCount === totalSafeCells) {
-      setGameStatus('won');
-      // 남은 지뢰에 모두 깃발 꽂기
-      const newBoard = [...currentBoard];
-      for (let r = 0; r < difficulty.rows; r++) {
-        for (let c = 0; c < difficulty.cols; c++) {
-          if (newBoard[r][c].isMine) {
-            newBoard[r][c].isFlagged = true;
-          }
-        }
-      }
-      setMinesLeft(0);
-      return true;
-    }
-    return false;
-  };
-
-  // 모든 지뢰 공개 (게임 오버 시)
-  const revealAllMines = (currentBoard) => {
-    for (let r = 0; r < difficulty.rows; r++) {
-      for (let c = 0; c < difficulty.cols; c++) {
-        if (currentBoard[r][c].isMine) {
-          currentBoard[r][c].isRevealed = true;
-        }
-      }
-    }
-  };
-
-  // 좌클릭 핸들러
-  const handleLeftClick = (r, c) => {
-    if (gameStatus === 'won' || gameStatus === 'lost') return;
-    if (board[r][c].isRevealed || board[r][c].isFlagged) return;
-
-    let newBoard = board.map(row => row.map(cell => ({ ...cell })));
-
-    if (gameStatus === 'idle') {
-      newBoard = placeMinesAndCalculate(newBoard, r, c);
-      setGameStatus('playing');
-    }
-
-    if (newBoard[r][c].isMine) {
-      revealAllMines(newBoard);
-      newBoard[r][c].exploded = true;
-      setBoard(newBoard);
-      setGameStatus('lost');
-      return;
-    }
-
-    if (newBoard[r][c].neighborMines === 0) {
-      floodFill(newBoard, r, c);
-    } else {
-      newBoard[r][c].isRevealed = true;
-    }
-
-    setBoard(newBoard);
-    checkWin(newBoard);
-  };
-
-  // 우클릭 핸들러 (깃발)
-  const handleRightClick = (e, r, c) => {
-    e.preventDefault();
-    if (gameStatus === 'won' || gameStatus === 'lost' || board[r][c].isRevealed) return;
-
-    const newBoard = board.map(row => row.map(cell => ({ ...cell })));
-    const cell = newBoard[r][c];
-
-    if (!cell.isFlagged && minesLeft > 0) {
-      cell.isFlagged = true;
-      setMinesLeft(prev => prev - 1);
-    } else if (cell.isFlagged) {
-      cell.isFlagged = false;
-      setMinesLeft(prev => prev + 1);
-    }
-
-    setBoard(newBoard);
-  };
-
-  // 더블클릭 핸들러 (빠른 주변 열기 - Chord)
-  const handleDoubleClick = (e, r, c) => {
-    e.preventDefault();
-    if (gameStatus !== 'playing' || !board[r][c].isRevealed) return;
-    
-    const cell = board[r][c];
-    if (cell.neighborMines === 0) return;
-
-    const neighbors = getNeighbors(r, c, difficulty.rows, difficulty.cols);
-    let flaggedCount = 0;
-    
-    neighbors.forEach(([nr, nc]) => {
-      if (board[nr][nc].isFlagged) flaggedCount++;
-    });
-
-    // 깃발 개수와 주변 지뢰 숫자가 같으면 나머지 타일 오픈
-    if (flaggedCount === cell.neighborMines) {
-      let newBoard = board.map(row => row.map(cell => ({ ...cell })));
-      let hitMine = false;
-
-      neighbors.forEach(([nr, nc]) => {
-        const neighbor = newBoard[nr][nc];
-        if (!neighbor.isRevealed && !neighbor.isFlagged) {
-          if (neighbor.isMine) {
-            hitMine = true;
-            neighbor.exploded = true;
-          } else {
-            if (neighbor.neighborMines === 0) {
-              floodFill(newBoard, nr, nc);
-            } else {
-              neighbor.isRevealed = true;
-            }
-          }
-        }
-      });
-
-      if (hitMine) {
-        revealAllMines(newBoard);
-        setGameStatus('lost');
-      } else {
-        checkWin(newBoard);
-      }
-      setBoard(newBoard);
-    }
-  };
-
-  // UI 포맷팅
-  const formatNumber = (num) => {
-    return num.toString().padStart(3, '0');
-  };
-
-  return (
-    <div className="min-h-screen bg-slate-100 flex flex-col items-center py-8 font-sans selection:bg-transparent">
-      {/* 타이틀 및 컨트롤 */}
-      <div className="mb-6 text-center">
-        <h1 className="text-3xl font-bold text-slate-800 mb-4 flex items-center justify-center gap-2">
-          <Bomb className="text-slate-700" size={32} />
-          지뢰찾기
-        </h1>
-        <div className="flex gap-2 justify-center">
-          {Object.entries(DIFFICULTIES).map(([key, diff]) => (
-            <button
-              key={key}
-              onClick={() => setDifficulty(diff)}
-              className={`px-4 py-2 rounded shadow-sm transition-colors text-sm font-semibold
-                ${difficulty.name === diff.name 
-                  ? 'bg-blue-600 text-white' 
-                  : 'bg-white text-slate-700 hover:bg-slate-50'}`}
-            >
-              {diff.name}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* 게임 보드 컨테이너 */}
-      <div className="bg-slate-300 p-4 rounded-lg shadow-xl border-4 border-t-slate-200 border-l-slate-200 border-b-slate-400 border-r-slate-400 max-w-full overflow-auto">
-        
-        {/* 상태 표시줄 (헤더) */}
-        <div className="flex justify-between items-center bg-slate-800 p-3 rounded mb-4 border-4 border-t-slate-600 border-l-slate-600 border-b-slate-900 border-r-slate-900">
-          <div className="text-red-500 font-mono text-3xl font-bold tracking-wider w-20 text-center bg-black px-1 rounded shadow-inner">
-            {formatNumber(minesLeft)}
-          </div>
-          
-          <button 
-            onClick={initGame}
-            className="bg-slate-300 p-2 rounded shadow border-4 border-t-white border-l-white border-b-slate-500 border-r-slate-500 active:border-t-slate-500 active:border-l-slate-500 active:border-b-white active:border-r-white transition-all transform active:scale-95"
-          >
-            {gameStatus === 'idle' || gameStatus === 'playing' ? <Smile size={28} className="text-yellow-600" /> : null}
-            {gameStatus === 'lost' ? <Frown size={28} className="text-red-600" /> : null}
-            {gameStatus === 'won' ? <Trophy size={28} className="text-yellow-500" /> : null}
-          </button>
-
-          <div className="text-red-500 font-mono text-3xl font-bold tracking-wider w-20 text-center bg-black px-1 rounded shadow-inner">
-            {formatNumber(time > 999 ? 999 : time)}
-          </div>
-        </div>
-
-        {/* 그리드 영역 */}
-        <div 
-          className="bg-slate-400 border-4 border-t-slate-500 border-l-slate-500 border-b-slate-200 border-r-slate-200"
-          style={{ 
-            display: 'grid', 
-            gridTemplateColumns: `repeat(${difficulty.cols}, minmax(32px, 32px))`,
-            gap: '1px'
-          }}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          {board.map((row, r) => 
-            row.map((cell, c) => (
-              <div
-                key={`${r}-${c}`}
-                onClick={() => handleLeftClick(r, c)}
-                onContextMenu={(e) => handleRightClick(e, r, c)}
-                onDoubleClick={(e) => handleDoubleClick(e, r, c)}
-                className={`w-8 h-8 flex items-center justify-center font-bold text-lg select-none transition-colors duration-100
-                  ${!cell.isRevealed ? 'bg-slate-300 border-4 border-t-slate-100 border-l-slate-100 border-b-slate-500 border-r-slate-500 hover:bg-slate-200 cursor-pointer' : ''}
-                  ${cell.isRevealed ? 'bg-slate-200 border border-slate-300/50' : ''}
-                  ${cell.exploded ? '!bg-red-500' : ''}
-                `}
-              >
-                {!cell.isRevealed && cell.isFlagged && (
-                  <Flag size={18} className="text-red-500 drop-shadow-sm" fill="currentColor" />
-                )}
-                
-                {cell.isRevealed && cell.isMine && (
-                  <Bomb size={20} className={cell.exploded ? "text-white" : "text-slate-800"} />
-                )}
-                
-                {cell.isRevealed && !cell.isMine && cell.neighborMines > 0 && (
-                  <span className={`${NUMBER_COLORS[cell.neighborMines]} drop-shadow-sm`}>
-                    {cell.neighborMines}
-                  </span>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-      
-      <p className="mt-8 text-sm text-slate-500 text-center max-w-md">
-        💡 <strong>팁:</strong> <br/>
-        좌클릭으로 열기, 우클릭으로 깃발 꽂기.<br/>
-        이미 열린 숫자를 <strong>더블클릭</strong>하면 주변의 깃발 개수와 비교하여 나머지 칸을 빠르게 엽니다.
-      </p>
-    </div>
-  );
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,      
+    urlcolor=cyan,
+    pdftitle={MIS 제7장 통신기술과 디지털 생태계 완벽 정리본},
+    pdfpagemode=FullScreen,
 }
+
+% Custom boxes for questions and maps representation
+\newmdenv[
+    linecolor=blue!50,
+    backgroundcolor=blue!5,
+    roundcorner=5pt,
+    innertopmargin=8pt,
+    innerbottommargin=8pt,
+    innerleftmargin=10pt,
+    innerrightmargin=10pt
+]{questionbox}
+
+\newmdenv[
+    linecolor=gray!40,
+    backgroundcolor=gray!5,
+    roundcorner=3pt,
+    innertopmargin=6pt,
+    innerbottommargin=6pt,
+    innerleftmargin=8pt,
+    innerrightmargin=8pt
+]{infobox}
+
+\title{\textbf{제7장 디지털 생태계: 디지털 생활, 비즈니스, 사회 연결하기}\\[0.3em]\large — 단 하나의 개념도 누락 없는 완전 논리적(공간·시간·인과) 재구성 가이드 —}
+\author{경영정보시스템(MIS) 학습용 완전본}
+\date{2026년 5월}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+본 문서는 원본 교재 제7장(통신기술과 디지털 생태계)의 강의 자료 전체 내용을 정보의 유실율 0\%로 전면 수록하되, 학습의 편의성을 위해 \textbf{공간과 규모}, \textbf{시간과 진화}, \textbf{원인과 결과}라는 인지적 인과율 프레임워크로 완전 재배치하여 정리한 최상의 학술 가이드라인입니다.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ==========================================
+% PART 1. 공간과 규모의 논리: "큰 것에서 작은 것으로"
+% ==========================================
+\section{공간과 규모의 논리 (Scale \& Coverage)}
+우주 궤도의 위성 통신망에서 출발하여 지구적 광역망(WAN), 대도시권(MAN), 건물 내부(LAN), 스마트 기기 및 사물(RFID), 그리고 눈에 보이지 않는 미시적 패킷 데이터와 통제 권한 단위까지 물리적 규모를 줌인(Zoom-In)하며 정리합니다.
+
+\subsection{글로벌 \& 광역 네트워크 (Space to Global)}
+
+\subsubsection{위성 통신 시스템 (Satellite Communication System) [WWAN 영역]}
+지상에 유선 케이블이나 안테나를 건설하기 어려운 고정 구역(\textit{Fixed Locations}), 이동 중인 차량(\textit{Vehicles}), 휴대 통신 단말기(\textit{Portable Communications}) 간의 신호를 우주 상공에서 중계하는 광대역 무선 시스템입니다.
+\begin{itemize}
+    \item \textbf{정지궤도 위성}: 적도 상공 약 $36,000\text{ km}$ ($22,000\text{ miles}$) 고도에 쏘아 올려, 지구의 자전 속도와 동일한 공전 속도로 회전하는 위성입니다. 지상에서 보면 정지해 있는 것처럼 보이며, 기상관측 등에 주로 사용됩니다.
+    \item \textbf{저궤도(LEO, Low Earth Orbit) 위성}: 지표면에 대단히 근접한 고도 ($200\text{\textasciitilde}6,000\text{ km}$)를 공전하는 위성입니다.
+    \begin{itemize}
+        \item \textbf{기술적 특징}: 정지궤도 대비 고도가 매우 낮기 때문에 전파 감쇠가 적어 지상 기기가 \textbf{상대적으로 낮은 출력}으로도 통신이 원활합니다.
+        \item \textbf{빛의 속도 한계 극복}: 빛(또는 전파)이 1초 동안 이동하는 거리는 약 $30\text{만 km}$로 물리적 한계가 존재합니다. $36,000\text{ km}$ 거리의 정지궤도는 왕복 지연이 발생하지만, 저궤도 위성은 지표와 거리가 가깝기 때문에 지연이 최소화되어 \textbf{전화, 화상회의, 인터넷} 등 양방향 실시간 통신에 훨씬 적합합니다.
+        \item \textbf{경영적 강점}: 고도가 낮아 위성 발사 요구 에너지가 상대적으로 작으므로 저비용 고효율로 글로벌 무선 네트워크 인프라 구축이 가능합니다.
+    \end{itemize}
+\end{itemize}
+
+\subsubsection{광역 통신망 (WAN, Wide Area Network)}
+한 나라 또는 그 이상의 매우 넓은 지리적 범위($coverage$)를 포함하는 거대 통신망의 통칭입니다. 우리가 일상적으로 사용하는 글로벌 \textbf{인터넷(Internet)}이 대표적인 유선 WAN의 사례입니다. 
+\begin{itemize}
+    \item \textbf{Wireless WAN}: 무선 영역의 광역 네트워크는 앞서 다룬 셀룰러 시스템(\textit{Cellular})과 위성 시스템(\textit{Satellite})이 결합하여 광대역 커버리지를 제공하는 무선 광역 통신망(Wireless WAN)으로 진화합니다.
+\end{itemize}
+
+\subsection{대도시 영역 네트워크 (Metropolitan Scale)}
+
+\subsubsection{대도시권 통신망 (MAN, Metropolitan Area Network)}
+\begin{itemize}
+    \item \textbf{물리적 영역}: 대도시(Metropolitan: 뉴욕, 런던, 서울 등과 같이 대도시를 중심으로 밀접한 기능적 관련을 맺고 있는 넓은 지역)를 하나의 범위로 묶는 통신망으로, 근거리망(LAN)과 광역망(WAN)의 중간 형태를 취합니다.
+    \item \textbf{대표적 예시}: 여러 단과대학 및 캠퍼스(LAN)를 한 도심 내에서 하나로 긴밀하게 결합하는 대학 컴퓨터 네트워크, 혹은 한 도시에 여러 개의 지사 및 영업본부를 두고 있는 대기업의 거점 사내 네트워크 등이 MAN의 설계 범주에 들어갑니다.
+    \item \textbf{구분 목적 및 경영 효율성}: LAN 범위 내에서 일어나는 정보 통신은 LAN 안에서만 종결시키고, 대도시권 내부 통신은 MAN 안에서 자체적으로 완결하도록 유도함으로써, 무작정 WAN(글로벌 인터넷)으로 데이터가 뻗어나갈 때 수반되는 국가 수준 트래픽 과부하 현상을 통제하고 전체 통신망의 \textbf{트래픽 효율성을 극대화}합니다.
+\end{itemize}
+
+\subsection{근거리 및 빌딩 내부 네트워크 (Local Scale)}
+
+\subsubsection{근거리 통신망 (LAN, Local Area Network)}
+사무실 빌딩, 학교, 가정집 등 비교적 가까운 거리에 흩어져 있는 개인용 컴퓨터, 서버, 프린터 등의 정보 기기들을 한데 묶어 연결해 주는 초근거리 통신 아키텍처입니다.
+
+\subsubsection{무선 근거리 통신망 (WLAN, Wireless LAN)}
+\begin{itemize}
+    \item \textbf{Wi-Fi (Wireless Fidelity)}: 전파 간섭이 비교적 자유로운 주파수 대역($2.4\text{ GHz}$ 또는 $5\text{ GHz}$)의 무선 신호를 이용하여 전자기기 간 데이터를 무선으로 매끄럽게 송수신할 수 있게 설계된 근거리 무선 통신 기법입니다.
+    \item \textbf{연결 메커니즘}: 스마트폰, 태블릿 PC, 노트북 등의 단말 장치가 무선 송수신 칩을 이용해 \textbf{AP (Access Point, 무선 접속점 또는 인터넷 공유기)}에 전파 신호를 보내고, AP가 이를 다시 유선 인터넷 백본망으로 밀어 넣어 네트워크 통신을 완수시킵니다.
+    \item \textbf{Wi-Fi 6 기술 명세}:
+    \begin{itemize}
+        \item 전 주파수 대역($2.4\text{ GHz}$ 및 $5\text{ GHz}$)을 전천후로 조율하여 사용합니다.
+        \item \textbf{이론상 최대 전송 속도}: $9.6\text{ Gbps}$를 지원합니다. 단, 일반 소비자가 실감하는 평균 전송 속도는 무선 간섭으로 인해 보통 수백 $\text{Mbps}$에서 수 $\text{Gbps}$ 수준에 그칩니다.
+        \item \textbf{커버리지 제약}: 장애물이 하나도 없는 열린 공원 같은 가시거리 공간에서는 이론상 최대 $200\text{ m}$에서 $300\text{ m}$까지 전파 신호가 무난하게 도달하지만, 집이나 콘크리트벽이 빼곡한 사무실 내부 같은 닫힌 물리 공간 속에서는 신호 회절의 한계로 인해 유효 도달 범위가 극단적으로 짧아집니다.
+    \end{itemize}
+\end{itemize}
+
+\begin{questionbox}
+\textbf{❓ WLAN 탐구 질문 (Page 4)}\\
+WiFi 속도가 집이나 학교에서 유독 갑자기 느려지는 명확한 하드웨어 및 원리적 원인들은 무엇이며, 일상에서 WiFi 처리량 속도를 근본적으로 끌어올릴 수 있는 실제적 대안은 어떤 것들이 있는지 정리해보시오. (답변은 제3절의 '인과율과 병목'의 분석 내용을 토대로 도출)
+\end{questionbox}
+
+\subsection{미시적 개별 사물 및 디지털 데이터 레벨 (Micro to Data Scale)}
+
+\subsubsection{전자 태그 식별 기술 (RFID, Radio Frequency Identification)}
+\begin{itemize}
+    \item \textbf{기술적 정의}: 극근거리 범위 내에서 사람의 손을 일일이 대지 않고도 무선 주파수 전파 신호를 발산하는 미세한 마이크로 IC 칩 내장형 전자 태그를 활용해 대상 물체의 고유 정보를 정밀 식별해 내는 사물 단위 연결 기술입니다.
+    \item \textbf{바코드 대체 및 장점}: 빛의 굴절을 조절하여 스캐너를 일일이 표면에 바짝 대야만 작동하던 1차원 바코드 기술의 중대한 한계를 무선 방식으로 완벽히 해결했습니다. 여러 개의 사물을 한 번에 동시 다발적으로 즉시 스캔할 수 있어 시간과 물리 노력을 획기적으로 낮춥니다.
+    \item \textbf{대표 경영 활용처}: 유통업계의 지능형 물류 이동 경로 추적, 물류 창고 실시간 재고 자동화 정밀 관리, 사옥 출입 통제 보안 시스템, 고속도로 하이패스 정차 없는 통행료 정산 및 자동 징수 등 비즈니스 프로세스 전반에 폭넓게 안착되어 있습니다.
+\end{itemize}
+
+\subsubsection{TCP/IP 프로토콜 기반 데이터 패킷 분할 (Internet Protocol Suite)}
+네트워크 전송의 최소 단위는 물리 기기를 지나 눈에 보이지 않는 초미시적 디지털 데이터 조각인 \textbf{패킷(Packet)} 레벨로 전환됩니다.
+\begin{itemize}
+    \item \textbf{프로토콜(Protocol, 통신규약)의 본질}: 서로 다른 제조사의 컴퓨터와 운영체제(OS)가 뒤엉킨 네트워크망 환경 내에서, 데이터 패킷을 부작용 없이 질서 있게 주고받을 수 있도록 상호 사전에 약속해 둔 표준화된 규칙 체계입니다.
+    \item \textbf{TCP/IP 4계층 아키텍처}:
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{TCP/IP 4계층 구조 및 역할 매핑 (Page 13)}
+\label{tab:tcpip_layers}
+\begin{tabular}{@{}llp{8cm}@{}}
+\toprule
+\textbf{TCP/IP 계층 (Layer)} & \textbf{주요 세부 프로토콜} & \textbf{계층별 핵심 기능 및 전송 데이터 단위} \\ \midrule
+\textbf{Application Layer} & FTP, HTTP, telnet, NFS & 사용자가 마주하는 응용 프로그램 간의 메시지 인터페이스 생성 \\
+\textbf{Transport Layer} & TCP, UDP & 종단 간 신뢰성 있는 데이터 통제, 오류 검출 및 재조립 (\textbf{Segment}) \\
+\textbf{Internet Layer} & IP, ICMP, ARP, RARP & 목적지 IP 주소 타겟팅, 최적 경로 라우팅 설계 (\textbf{IP Packet}) \\
+\textbf{Network Access Layer} & PPP, Ethernet & 실제 물리적 LAN 케이블 및 하드웨어 인터페이스 구동 신호 변환 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+    \item \textbf{데이터의 물리적 슬라이싱과 패킹 과정 (Packetization)}:
+    \begin{enumerate}
+        \item 최상위 응용 프로그램에서 생성한 가공되지 않은 통째의 원본 정보 메시지가 전달됩니다.
+        \item 이 원본 메시지는 \textbf{TCP(Transport Layer)} 영역을 지나치며 하드웨어가 무리 없이 감당할 수 있도록 전송용 규격 조각인 여러 개의 \textbf{세그먼트(segment)} 단위로 골고루 분할됩니다. 이 조각들에는 본래대로 맞추기 위한 수신 순서 번호(Sequence Ordering) 등이 포함된 TCP 헤더가 단단히 달라붙습니다.
+        \item TCP 세그먼트가 다시 하위의 \textbf{IP(Internet Layer)} 구역으로 강하하면, 전 세계에 하나뿐인 송수신 고유 컴퓨터 가상 주소(IP 주소) 정보와 혼잡 경로 제어(Routing) 정보가 기재된 IP 헤더를 외곽에 추가로 포장합니다.
+        \item 비로소 최종 규격 형태인 \textbf{IP 패킷(packet)}으로 완성되어 물리 회선을 타고 세상으로 전파됩니다.
+    \end{itemize}
+    \item \textbf{통신 규약 기능 상세 분담}:
+    \begin{itemize}
+        \item \textbf{TCP의 임무}: 송수신 장치 간 원본 메시지 데이터를 세그먼트로 철저하게 `분할 및 조립'하며, 순서 이탈로 정보가 깨지는 부작용을 사전에 틀어막는 `세그먼트 순서 지정(ordering)'을 담당합니다.
+        \item \textbf{IP의 임무}: 전 세계 개별 컴퓨터에 고유한 `IP 주소 지정(addressing)' 역할을 수행하고, 최적의 회선 통로를 개척하는 `경로설정(routing)' 작업을 진행합니다. 단, 망의 지연 및 패킷 충돌 상황(혼잡도)에 맞춰, 동일 주소로 날아가는 패킷들이라 하더라도 저마다 실제로 타는 최적 전송 경로는 유연하게 변경될 수 있습니다.
+    \end{itemize}
+    \item \textbf{인터넷 주소 규격 및 수량 수식}:
+    \begin{itemize}
+        \item \textbf{IPv4}: 전형적으로 익숙한 4파트 주소(`www.apple.com'의 도메인을 DNS로 해석하면 `17.253.144.10'라는 물리 IP 획득). 옥텟당 8비트씩 총 32비트 구조를 띱니다.
+        $$\text{IPv4 전체 용량} = 2^{8} \times 2^{8} \times 2^{8} \times 2^{8} = 2^{32} = 4,294,967,296\text{ 개}$$
+        최대 $42$억 $9,496\text{만}$여 개의 주소 발급이 가능하지만 사물인터넷 시대를 맞아 고갈 문제가 촉발되었습니다.
+        \item \textbf{IPv6}: 무한대에 가까운 신형 128비트 인터넷 주소 지배 체계입니다.
+        $$\text{IPv6 전체 용량} = 2^{128}\text{ 개}$$
+    \end{itemize}
+\end{itemize}
+
+\subsection{보안 통제 대상의 물리적 스케일 점진적 축소 (EMM)}
+기업이 모바일 업무 비즈니스를 수행할 때 보안을 감제하는 물리 영역 역시 기기 통째(거대 하드웨어)에서 앱 단위, 그리고 데이터 알맹이(미시 콘텐츠)로 정교화되며 스케일이 축소됩니다.
+
+\subsubsection{BYOD (Bring Your Own Device) 기조와 충돌}
+기업이 통제 불가능한 임직원 각자 소유의 사물 장비(개인 소유 스마트폰, 노트북, 아이패드)를 사내 인트라넷 업무 처리에 그대로 연계하여 투입시키는 하이브리드 비즈니스 트렌드입니다. 
+\begin{itemize}
+    \item \textbf{조직의 득과 실}: 임직원용 대당 수백만 원짜리 최신 기기 단말 하드웨어 일괄 법인 구매 대금과 부대 수리 관리 예산을 획기적으로 아끼는 이익이 크나, 기기가 유휴망에서 공격당할 때 회사의 최고 등급 기밀 정보가 외부로 줄줄 새는 엄청난 보안 맹점을 원인으로 가집니다.
+    \item \textbf{개인의 득과 실}: 손가락에 이미 완벽하게 익은 직관적인 사설 디바이스로 언제 어디서나 끊김 없이 빠르고 스마트하게 일할 수 있어 생산성이 크게 증폭되지만, 기업이 단말을 감시하려 드는 순간부터 사진첩, 실시간 동선 GPS 등 매우 은밀한 프라이버시 사생활 영역이 모조리 털리는 위협에 직면합니다.
+\end{itemize}
+
+\subsubsection{EMM (Enterprise Mobility Management) 해결책의 내부 3단계 스케일 구분}
+\begin{itemize}
+    \item \textbf{MDM (Mobile Device Management) — 하드웨어 기기 스케일 관리}:
+    \begin{itemize}
+        \item \textbf{개념}: 직원 소유의 모바일 하드웨어 통째를 사내 중앙 서버에서 완전 강제력으로 원격 무선 제어하고 전반적으로 통제하는 무식하고 파괴적인 하드웨어 지향적 통제 방식입니다.
+        \item \textbf{구현 행동}: GPS 장치를 활용한 디바이스 실시간 위치 정보 실시간 감시, 백그라운드 상시 보안 스캔, 사내 진입 시 강제로 카메라 촬영 기능 완벽 락아웃(Lock-out), 와이파이 자동 차단, 보안 가상 사설망(VPN) 일괄 주입 세팅 등.
+        \item \textbf{치명적 단점}: 극심한 임직원 프라이버시 인권 침해가 무조건 수반되며, 혹여 사외에서 장비를 유실했을 때 내부 기밀 보호를 이유로 사내 서버가 기기를 \textbf{원격 포맷(기기 초기화)} 해 버리는 바람에 개인이 공들여 쌓아온 추억 사진, 개별 가계부 정보 등 개인 일상 데이터가 복구 불가능하게 한꺼번에 소거되는 사태가 빈번합니다.
+    \end{itemize}
+    \item \textbf{MAM (Mobile Application Management) — 어플리케이션 스케일 관리}:
+    \begin{itemize}
+        \item \textbf{개념}: 무리하게 개인 소유 스마트폰 기기 OS 환경 자체를 옥죄지 않고, 오직 단말기 내부에서 독립적으로 실행되는 \textbf{기업 업무용 애플리케이션}(사내 메신저, 인트라넷, 아웃룩 이메일 등) 및 그와 직접 관련된 정밀 정보만을 모래주머니(\textit{Sandbox})처럼 선별 구획화하여 관리 제어하는 영리한 통제 방식입니다.
+        \item \textbf{경영상의 구제책}: 기기를 잃어버리는 재난 상황에서 기기 전체 포맷 명령을 날리는 대신, 오직 업무용 MAM 전용 앱과 내부에 동기화되어 있던 사내 회계 기밀 첨부파일 데이터만 도려내어 깨끗이 영구 원격 파쇄하고, 직원의 사적인 메신저 대화록, 개인 게임 데이터, 가족 사진 등은 백퍼센트 고스란히 영구히 보존해 줍니다.
+    \end{itemize}
+    \item \textbf{MIM (Mobile Information Management) — 정보 데이터 알맹이 스케일 관리}:
+    \begin{itemize}
+        \item \textbf{개념}: 업무용 앱의 구획조차 무너지는 수많은 임직원 이종 하이브리드 워크 환경 속에서, 앱이나 하드웨어 기기 수준의 모니터링 수고를 전면 생략하고 오직 흘러다니는 디지털 \textbf{데이터 정보(콘텐츠) 자체}를 끝장 통제하는 궁극의 최미시적 방식입니다.
+        \item \textbf{암호화 원리}: 단말기 내부 저장 드라이브에 휴면 상태로 기록되어 잠자는 비활성 데이터는 물론, 원격 와이파이 전송망 주파수 공기를 타고 둥둥 떠다니는 중인 송수신 무선 전파 데이터 패킷 자체를 철저하게 종단 간 암호화(Encryption)하여 물리 유출 상황에서도 정보의 가독을 막습니다.
+        \item \textbf{DRM (Digital Rights Management) 기술 연동}: 디지털 저작권 관리 기법을 사내 정보에 결합시킵니다. 기밀 워드, PDF 문서를 스마트폰으로 볼 수 있는 특수 읽기 라이선스 권한을 실시간 제어하며, 타 앱으로의 무단 텍스트 복사·붙여넣기 자체 차단, 공유 전달 제한, 프린터 출력 봉쇄, 강제 화면 캡처 방지 스크린 세팅 등으로 극단적 최소 정보 스케일을 완벽 수호합니다.
+    \end{itemize}
+\end{itemize}
+
+\newpage
+
+% ==========================================
+% PART 2. 시간과 진화의 논리: "과거에서 미래로"
+% ==========================================
+\section{시간과 진화의 논리 (Chronological Order \& Evolution)}
+기술의 역사적 진전 방향, 공간을 쪼개온 기지국 영토의 물리 법칙상의 축소 패러다임 변화, 그리고 인류의 지적 양극화 논쟁의 이행 과정을 시간의 연대기 순서대로 분석합니다.
+
+\subsection{이동통신(Cellular System) 세대별 역사적 발전 단계}
+이동통신 기술은 약 10년 단위의 시간 주기로 새로운 상용 기술 표준 규격을 달성하며, 소비자 서비스 가치 창출 이미지를 혁명적으로 교체해 왔습니다.
+
+\begin{table}[htbp]
+\centering
+\caption{이동통신 1세대(1G)부터 5세대(5G)까지의 세대 교체 연대기 (Page 10)}
+\label{tab:cellular_history}
+\begin{tabular}{@{}cclllp{5.5cm}@{}}
+\toprule
+\textbf{세대} & \textbf{한국 상용화} & \textbf{대표 핵심 기술} & \textbf{체감 속도 수준} & \textbf{대표 셀(Cell) 스케일} & \textbf{핵심 서비스 실무 이미지} \\ \midrule
+\textbf{1G} & 1984년 & 아날로그 (AMPS 계열) & 데이터 전송량 없음 & 매크로셀 ($5\text{\textasciitilde}30\text{ km}$) & 차량이나 거리에 들고 다니는 아날로그 음성 전화기 \\
+\textbf{2G} & 1996년 & CDMA 디지털 통신 & 수십\textasciitilde{}수백 $\text{kbps}$ & 매크로셀 ($3\text{\textasciitilde}20\text{ km}$) & 문자 메시지 전송, 폰트 기반 단문 비즈니스 통신 \\
+\textbf{3G} & 2003년 & WCDMA / HSPA & 수 $\text{Mbps}$ 수준 & 매크로셀 + 마이크로셀 & 피처폰 피크 시절의 간단한 모바일 웹 브라우징 시작 \\
+\textbf{4G} & 2011년 & LTE / LTE-A & 수십\textasciitilde{}수백 $\text{Mbps}$ & 마이크로셀 ($1\text{ km}$ 내외) & 본격적 스마트폰 폭발, 고화질 동영상 실시간 스트리밍 \\
+\textbf{5G} & 2020년 & 5G NR (New Radio) & 수백 $\text{Mbps}$\textasciitilde{}수 $\text{Gbps}$ & 마이크로셀 + 피코셀 ($200\text{ m}$) & 자율주행, 초고속 대용량 IoT 기기 연동 클라우드 플랫폼 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+    \item \textbf{5G 실질 속도 제원}:
+    \begin{itemize}
+        \item \textbf{실제 소비자 체감 속도}: 매우 우수한 커버리지 영역 내에서 실측 시 $1\text{\textasciitilde}2\text{ Gbps}$ 달성.
+        \item \textbf{이론상 달성 가능한 최대 한계 속도}: 무려 $20\text{ Gbps}$에 도달합니다.
+    \end{itemize}
+\end{itemize}
+
+\subsection{기지국 공간 분할(셀 크기)의 시간 흐름별 촘촘한 세밀화}
+세대(Generation)의 시계바늘이 미래로 흐를수록, 더 큰 주파수 대역폭과 신호 안정성을 확보해야 한다는 물리 법칙의 강제로 인해 기지국 장비 하나가 할당받아 관리 지배하는 무선 영토 범위인 \textbf{셀(Cell)}의 지리적 반경이 시간이 흐름에 따라 점점 비정상적일 정도로 축소되어 왔습니다.
+\begin{itemize}
+    \item \textbf{과거의 기지국 영토 (1980\text{\textasciitilde}1990년대)}: 가입자 수가 적고 오직 음성 데이터만 송출하면 충분했던 초창기 아날로그·디지털 모바일 시기에는, 하나의 거대 기지국 탑 안테나가 무려 사방 $10\text{ Square miles}$ (반경 약 $3.157\text{ km}$ / $1.961\text{ mile}$)에 달하는 엄청난 광역권 영토인 \textbf{매크로셀(Macro Cell)}을 느슨하게 수용했습니다. 오늘날에는 오직 인구 밀도가 현저히 희박한 벽지 농촌이나 산간 협곡 등에서만 잔존하여 서비스되는 방식입니다.
+    \item \textbf{현재의 기지국 영토 (2020년대 이후)}: 수백만 대의 모바일 기기가 평방킬로미터 내에 고밀도로 밀집되어 엄청난 데이터 헤비 트래픽을 유발하는 현대 대도시 환경입니다. 하나의 안테나가 다 받아낼 주파수가 없어, 반경을 약 $200\text{ m}$ 미만 수준으로 대폭 조각낸 초미시적 영토 단위인 \textbf{피코셀(Pico Cell)}과 \textbf{마이크로셀(Micro Cell)} 단위를 사창동, 가경동 골목 전신주마다 촘촘하게 도배하여 운영하는 초밀집 네트워크 진화 구조를 달성하였습니다.
+\end{itemize}
+
+\begin{infobox}
+\textbf{🗺️ 역사적 기지국 커버리지 공간 대조 시각화 (Page 6 지도의 정보 수록)}\\
+- \textbf{[과거] 초창기 이동통신 매크로셀 지도}: 충북 청주시 전체 지도(내덕1동, 가경동, 봉명2송정동, 사직동, 성화개신죽림동, 모충동, 수곡2동 전역을 둥글게 하나로 통째 수용하는 거대한 보라색 원 반경 약 \textbf{3.1 km}). 단 하나의 기지국 안테나 타워가 청주시 주요 권역 전반을 여유롭게 통째 관할하던 광역 커버리지 시대.\\
+- \textbf{[현재] 현대 이동통신 피코셀 지도}: 동일 청주시 내에서도 인구 밀도가 매우 높은 충북대학교 고사관실, 사창동 샛길 주택가 일대를 극소형으로 확대 조정한 아주 미세한 보라색 원 반경 단 \textbf{200.3 m}. 데이터 유저들의 트래픽 폭증을 감당하고자 셀의 공간 분할을 극도로 밀도 높게 재개편한 현세대 5G 기지국 밀집 구조.
+\end{infobox}
+
+\begin{questionbox}
+\textbf{❓ 셀룰러 진화 분석 질문 (Page 10)}\\
+경영대학 학부생 관점에서 이러한 역사적인 셀룰러 통신 세대 변천사 및 매크로셀(Macro)에서 마이크로셀(Micro), 피코셀(Pico)로 촘촘히 쪼개지는 셀 크기의 축소 과정을 공학적 원리로만 보지 않고, 비즈니스 가치 창출 관점에서 이해할 때 어떠한 이로움이 있으며, 오늘날 경영대생이 차세대 서비스 기획 시 반드시 핵심적으로 선점하여 주목해야 할 셀룰러 인프라만의 독보적인 경영적 특징(예: 정밀 위치 기반 광고, 실시간 O2O 서비스 구현 등)은 어떤 것인지 논하시오.
+\end{questionbox}
+
+\subsection{사회적 정보 양극화 현상(Divide) 개념의 연대기적 발전}
+정보기술의 혜택을 누리는 자와 그렇지 못한 사회 구성원 간의 불평등 현상에 대한 학계와 사회학적 논의의 의제 초점 역시 인류 문명의 연대기와 궤적을 완벽하게 같이해 왔습니다.
+\begin{enumerate}
+    \item \textbf{정보격차 시대 (Information Divide, 1970\text{\textasciitilde}1999년)}: 컴퓨터 하드웨어라는 값비싼 연산 장비를 구매할 수 있는 경제력이 있거나, 초창기 텍스트 기반 PC 통신 회선에 물리적인 접근 권한을 가진 특정 엘리트 계층과 아날로그 대중 사이의 극단적 소유 유무 차이에서 발생한 양극화 시대입니다.
+    \item \textbf{디지털 격차 시대 (Digital Divide, 2000년 이후)}: 초고속 광랜 인터넷망의 유선 가설 대폭 증가 및 전 인류의 1인 1스마트폰 무선 혁명을 관통하며 탄생한 개념입니다. 단순히 기기를 보유했는지를 넘어, 기기를 일상 생활에 스마트하게 다룰 줄 아는 실질 역량과 업무상의 가치 창출에 어느 깊이까지 지능적으로 활용하느냐의 `질적인 숙련도 분열 현상'으로 패러다임이 심화 이행되었습니다.
+    \item \textbf{AI 격차 시대 (AI Divide, 현재 및 미래)}: 단순한 인터넷 정보 검색 검색력과 클라우드 백업 역량을 넘어, 초거대 생성형 인공지능(AI)과 AI 에이전트를 조력자로 활용하여 1인 기업 수준의 엄청난 창작·분석 생산성을 도출해 내는 자와, 단순 인터넷 소비자로 전락하여 노동 부가가치가 헐값화되는 사회 구성원 사이의 계층 간·국가 간 경제적 가치 창출 생산성 격차가 극도로 벌어지는 현대적 위기 단계입니다.
+\end{enumerate}
+
+\newpage
+
+% ==========================================
+% PART 3. 원인과 결과의 논리: "문제와 해결"
+% ==========================================
+\section{원인과 결과의 논리 (Cause \& Effect)}
+기술 인프라를 둘러싼 물리적 자원의 엄중한 한계 제약(원인)과 이를 비즈니스 아키텍처로 우회 극복해 낸 기술적 발명(결과), 그리고 네트워크 병목 현상과 기업 보안 비용, 인구통계학적 불평등 구조의 철저한 인과 메커니즘을 규명합니다.
+
+\subsection{한정된 주파수 자원(원인) $\rightarrow$ 주파수 공간 재사용 및 핸드오버 기술(결과)}
+무선 전파는 물리적 제약 속에서 비즈니스를 꽃피워야 하는 대표적인 인과적 사례입니다.
+\begin{itemize}
+    \item \textbf{원인 (제약 사항)}: 무선 주파수는 공중에 뻗은 무형의 가상 차선(도로)과 같아서 한 차선 도로에는 오직 한 대의 전파 차량만 안전하게 직진할 수 있습니다. 동일 주파수 대역 내에서 두 명의 가입자가 같은 시공간 속에서 신호를 마구 뿜어내면 전파끼리 강력하게 교란되어 신호가 한데 섞이고 충돌하는 \textbf{전파 간섭(Interference)}이 반드시 발현됩니다. 쓸 수 있는 유효 주파수의 전제 총량은 자연법칙상 이미 한계가 정해진 유한 자원입니다.
+    \item \textbf{결과 (공학적·경영적 구제책)}:
+    \begin{itemize}
+        \item \textbf{셀 공간 분할}: 넓은 광역 도시 영토를 하나의 안테나가 커버하도록 방치하지 않고, 지도를 아주 미세한 벌집 모양 육각형 셀(Cell)들로 쪼갭니다.
+        \item \textbf{주파수 공간 재사용 (Frequency Reuse)}: 바로 맞닿아 접한 인접 육각형 셀 사이에는 신호 파괴를 피하도록 상호 백퍼센트 다른 주파수 번호 차선을 배정하지만, 신호가 닿지 않을 만큼 충분히 떨어진 별개의 먼 셀 영토들 사이에서는 \textbf{완벽하게 똑같은 주파수 자원을 공중에서 동시 다발적으로 마구 재사용}하게 세팅합니다 (예: 지도상의 7채널 분할에서 더 나아가 $7 \times 7 = 49$ 형태로 끊임없이 밀도를 올리는 주파수 재재사용 기술).
+        \item \textbf{핸드오버 (Handover)}: 셀을 극도로 작게 조각냈기 때문에, 차량을 타고 고속 주행하는 사용자는 눈 깜짝할 사이에 기지국 관할 셀 구역을 끝없이 횡단하게 됩니다. 이때 신호 단절 없이 다음 목적지 기지국 탑이 신호를 매끄럽게 받아 연결을 지속해 주는 핸드오버 원리를 개발하여 모바일의 이동 연속성을 최종 확보했습니다.
+    \end{itemize}
+\end{itemize}
+
+\subsection{네트워크 병목(원인) $\rightarrow$ 사용자 실제 처리량 저하(결과) 및 공장 시스템과의 연계}
+우리가 실생활에서 겪는 와이파이 속도 저하 인과관계는, 전통 제조업 공장의 제약 이론 공정(Bottleneck) 인과 아키텍처와 놀라울 정도로 소름 돋게 완벽히 일치합니다.
+
+\begin{table}[htbp]
+\centering
+\caption{통신 네트워크 성능 제원과 공장 생산 관리 지표 간의 인과적 매핑 (Page 3)}
+\label{tab:factory_mapping}
+\begin{tabular}{@{}llp{8.5cm}@{}}
+\toprule
+\textbf{통신 네트워크 지표} & \textbf{공장 생산시스템 대응 지표} & \textbf{비즈니스 현업에서의 실제 의미} \\ \midrule
+\textbf{대역폭 (Bandwidth)} & \textbf{생산능력 (Capacity)} & 통신 파이프라인 관로가 감당하는 이론적 최대 전송 가능 용량 \\
+\textbf{병목 (Bottleneck)} & \textbf{제약공정 (Constraint)} & 전체 물량 흐름을 극악으로 저하시켜 제한하는 가장 허약한 고리 \\
+\textbf{처리량 (Throughput)} & \textbf{처리량 (Throughput)} & 병목과 손실을 거쳐 \textbf{실제 현업에서 완수하여 전송된 최종 데이터량} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+    \item \textbf{인과관계 실증 경로 (왜 집/학교 와이파이는 대역폭대로 안 나오고 느려터지는가?)}:
+    \begin{enumerate}
+        \item 동일 기지국이나 AP 주변 반경 내에 무수히 많은 단말기가 일시에 동시 접속을 요청해 옵니다 (\textbf{동시 접속자 과부하 원인}).
+        \item 가입자가 들고 있는 개별 스마트 기기 단말 내장형 Wi-Fi 통신 칩셋 하드웨어의 저렴한 연산 스펙 한계가 한계선으로 작동합니다 (\textbf{단말기 칩셋 한계 원인}).
+        \item 통신 주파수 발산 안테나와 단말 장비 사이의 지나친 물리 거리 이격 및 콘크리트벽 장애물 가로막힘으로 전파의 물리적 힘이 저하됩니다 (\textbf{기지국 거리 신호 감쇠 원인}).
+        \item 이 세 가지 치명적 유해 요인들이 시스템의 가장 취약한 \textbf{병목(Bottleneck, 제약공정)}으로 작용하여 최대 전송 기회인 \textbf{대역폭(Bandwidth)}을 무자비하게 갉아먹습니다.
+        \item 그 인과적 결과로 인해, 사용자가 모바일 화면에서 목격하는 실제 전송 데이터 속도인 \textbf{처리량(Throughput, 예: fast.com으로 즉시 측정해 보는 초당 실제 다운로드 속도)}이 대단히 처참한 속도로 다운그레이드되는 결과를 얻게 됩니다.
+    \end{enumerate}
+\end{itemize}
+
+\subsection{BYOD 도입 경영 이익(원인) $\rightarrow$ 보안 리스크 증폭(결과) $\rightarrow$ EMM 솔루션의 점진적 발달}
+\begin{itemize}
+    \item \textbf{원인 (의사결정의 출발점)}: 기업 경영진은 임직원들의 업무 생산성 제고와 막대한 전사 모바일 디바이스 법인 구매 대금 하드웨어 비용 아웃소싱 절감을 목표로 개인 장치 사내망 연동을 뜻하는 \textbf{BYOD} 정책의 전면 문호 개방을 허가하는 이성적 결정을 내립니다.
+    \item \textbf{결과 (원치 않은 반작용 리스크)}: 임직원이 일상에서 불법 사이트를 방문하다 해킹당하거나, 카페 유휴 공용 와이파이를 타고 들어온 침입자로 인해 기업 핵심 전사적 자원 기밀 첨부파일이 통째로 털리거나 단말 유실 시 기업 정보가 통제 불가 상태로 해적망에 뿌려지는 중대한 치안 공백 사태가 벌어집니다.
+    \item \textbf{인과적 발전 방향 (보안의 절충점 진화)}: 무자비한 기기 원격 포맷과 사생활 사찰 부작용을 낳던 1단계 하드웨어 통제 방식 \textbf{MDM}의 폐단을 딛고, 비즈니스 영역 앱 정보만 완벽히 모래주머니로 분할 사멸시키는 2단계 소프트웨어식 \textbf{MAM}을 거쳐, 문서 복사 기능 권한과 스크린샷 캡처 자체를 정보 패킷 수준에서 실시간 암호화 징계하는 3단계 콘텐츠식 \textbf{MIM(DRM)}의 정교한 조합 기술이 대책으로 완성되는 인과관계를 완성했습니다.
+\end{itemize}
+
+\subsection{디지털 격차의 3대 요인(원인) $\rightarrow$ 삶의 불평등 심화(결과)}
+디지털 불평등은 단순히 `컴퓨터가 있고 없고'의 기초 단계 차원을 넘어, 3중의 인과적 가속 기어가 맞물려 작동하는 사회 구조적 양극화 비극입니다.
+\begin{itemize}
+    \item \textbf{인과관계의 3단계 원인 메커니즘}:
+    \begin{enumerate}
+        \item \textbf{1단계 원인 - 접근 격차 (Access Divide)}: 문명 혜택을 전파할 최신 물리 기기와 초고속 인터넷 선로 인프라를 애초에 소유하고 있거나 물리 접속이 원활한 환경에 거주하는가에 대한 원천적인 보유 유무 차이입니다. (예: 도시 지역 대비 유선 속도가 처참하게 느리고 통신 요금 허들이 드높은 농어촌 소외지 격차, 혹은 피처폰 조작조차 어려운 노령 빈곤층의 원초적 배제 등)
+        \item \textbf{2단계 원인 - 역량 격차 (Skills Divide)}: 눈앞에 최고 사양 아이폰과 기가비트 와이파이 환경을 기부받아 완벽히 연결이 제공되었을지라도, 다룰 줄 아는 지적 한계 수준이 다른 현상입니다. (예: 스마트폰으로 카톡 대화나 유튜브 재생만 겨우 구동하는 스마트 문맹층 vs 공공 행정앱 서류 발급, 보안 모바일 뱅킹 세팅, 사내 파일 송수신 전송, 원격 클라우드 세팅, 백신 보안 설정까지 무리 없이 세팅하여 조율하는 화이트칼라 실무자 간의 격차)
+        \item \textbf{3단계 원인 - 활용 격차 (Usage Divide)}: 장비 인프라도 갖추었고 다루는 숙련 스킬도 유사한 수준에 다다랐음에도 불구하고, 어떤 생산 목적을 띠고 얼마나 깊이 있는 생산성에 도달하는가에서 극도로 격차가 가속되는 질적 층위의 최종 양극화 원인입니다.
+        \begin{itemize}
+            \item \textbf{사용자 A}: 하루 평균 6시간의 모바일 라이프 동안 영양가 없는 단순 유튜브 선정적 영상 시청, 숏폼 스크롤링, 오락용 모바일 모바일 게임 도파민 소모에 기기와 시간을 허비함.
+            \item \textbf{사용자 B}: 동일 6시간 동안 원격 대학교 정식 비대면 강의 수강, 모바일 비즈니스 아이템 설계 및 디지털 자산 시장 투자 분석, 줌 원격 비즈니스 미팅, 국경 없는 정보 검색 및 링크드인 프로 네트워킹 창구로 활용하여 가치 창출에 전면 투입함.
+        \end{itemize}
+    \end{enumerate}
+    \item \textbf{인과적 최종 파장 (방치의 결과)}: 이러한 세 종류의 디지털 역량 격차가 장기화되어 방치되면 소외 계층은 고부가가치를 지닌 질 높은 고급 구직 기회, 글로벌 네트워크 가치 획득, 주식·금융 재테크 정보 탐색 기회에서 영구적으로 소외되는 악순환에 빠져 경제적 부와 계층의 불평등이 자식 세대까지 대물림되는 처참한 결과를 얻습니다. 이를 치유하기 위해 모두가 디지털 생태계 구성원으로 고르게 포섭되도록 구조하는 공공 정책 원리인 \textbf{디지털 포용(Digital Inclusion)}의 이념이 강제 발현되는 것입니다.
+\end{itemize}
+
+\begin{questionbox}
+\textbf{❓ 사회적 격차 토론 과제 (Page 14, 18 종합 질문 수록)}\\
+\textbf{Q1.} 오늘날 물류 자동화의 총아인 RFID, 지구상의 눈인 GPS, 그리고 공간의 데이터베이스인 GIS 세 기술이 합쳐진 위치기반 서비스(LBS)가 최첨단 클라우드 인공지능(AI) 신경망과 지능적으로 직조될 때, 향후 유통과 마케팅 분야에서 펼쳐질 파괴적인 가상 시나리오 비즈니스를 상상해 보시오. 아울러 경영대생이 이 미래 비즈니스 패러다임을 설계하는 주역이 되기 위해 학부 과정 중 어떤 역량을 구체적으로 준비해야 하는지 설계하시오.\\
+\textbf{Q2.} 인프라와 기기 중심의 2000년대 디지털 격차(Digital Divide)와 비교해 볼 때, 다가올 미래의 생성형 인공지능 활용 여하로 촉발될 `AI 격차(AI Divide)'가 왜 한 나라 내부의 계층 간 양극화를 넘어 국가 대 국가 사이의 글로벌 부의 위계를 되돌릴 수 없을 정도로 무자비하게 가속할 수 있는지 사회·경제적 원인을 상세히 대조 서술하고, 글로벌 불균형 해소를 위한 국가 및 공적 개발 원조 차원의 전략 대안을 다각도로 제시하시오.
+\end{questionbox}
+
+\end{document}
+
+```
